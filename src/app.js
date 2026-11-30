@@ -2,7 +2,7 @@ import express from "express";
 
 import "./models/asset.model.js";
 import "./models/assetEvent.model.js";
-
+import authRoutes from "./routes/auth.routes.js";
 import assetRoutes from "./routes/asset.routes.js";
 import verifyRoutes from "./routes/verify.routes.js";
 import updateStatusRoutes from "./routes/updateStatus.routes.js";
@@ -26,6 +26,7 @@ app.get("/api/health", (req, res) => {
 });
 
 // API routes
+app.use("/api/auth", authRoutes);
 app.use("/api/assets", assetRoutes);
 app.use("/api/verify", verifyRoutes);
 app.use("/api/assets", updateStatusRoutes);

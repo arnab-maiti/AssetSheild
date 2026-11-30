@@ -1,128 +1,201 @@
+
+import { UniqueConstraintError } from "sequelize";
+import sequelize from "../config/db.js";
+
 import { mintNFT } from "../config/blockchain.js";
 import Asset from "../models/asset.model.js";
-import Authority from "../models/authority.model.js";
 import { generateHash } from "../utils/hash.js";
-import { uploadFileToIPFS, uploadMetadataToIPFS } from "../utils/ipfs.js";
+import {
+    uploadFileToIPFS,
+    uploadMetadataToIPFS,
+} from "../utils/ipfs.js";
 import { createAssetEvent } from "./event.service.js";
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function getIssuerName(data) {
-    return (data.issuer || data.issuerName || data.issuer_name || "Authority").trim();
+function createError(message, statusCode) {
+    const error = new Error(message);
+    error.statusCode = statusCode;
+    return error;
 }
 
-async function resolveIssuedBy(data) {
-    if (data.issued_by && UUID_PATTERN.test(data.issued_by)) {
-        return data.issued_by;
+async function createAssetService(file, data, authority) {
+    if (!authority?.id || authority.role !== "ISSUER") {
+        throw createError("Authenticated issuer required", 403);
     }
 
-    const issuerName = getIssuerName(data);
-    const [authority] = await Authority.findOrCreate({
-        where: { name: issuerName },
-        defaults: {
-            name: issuerName,
-            wallet_address: data.issuerWalletAddress || data.issuer_wallet_address || null,
-            role: data.issuerRole || data.issuer_role || "issuer",
-            created_at: new Date(),
-        },
+    const documentHash = generateHash(file.buffer);
+    const idempotencyKey = data.idempotencyKey || null;
+
+    if (idempotencyKey) {
+        const previous = await Asset.findOne({
+            where: { idempotency_key: idempotencyKey },
+        });
+
+        if (previous) {
+            if (previous.document_hash !== documentHash) {
+                throw createError(
+                    "Idempotency key was already used for another document",
+                    409
+                );
+            }
+
+            return {
+                asset: previous,
+                idempotentReplay: true,
+            };
+        }
+    }
+
+    const existing = await Asset.findOne({
+        where: { document_hash: documentHash },
     });
 
-    return authority.id;
-}
-
-async function createAssetService(file, data) {
-    try {
-        // 1. Generate hash
-        const documentHash = generateHash(file.buffer);
-        const existingAsset = await Asset.findOne({
-            where: { document_hash: documentHash },
+    if (existing) {
+        await createAssetEvent({
+            asset_id: existing.id,
+            event_type: "duplicate_detected",
+            performed_by: authority.id,
+            metadata: {
+                document_hash: documentHash,
+                original_asset_id: existing.id,
+            },
         });
-         const issuerName = getIssuerName(data);
-        const issuedBy = await resolveIssuedBy(data);
 
-        if (existingAsset) {
-            await createAssetEvent({
-
-   asset_id: existingAsset.id,
-
-   event_type: "duplicate_detected",
-
-   performed_by: issuedBy,
-
-   metadata: {
-
-      original_asset_id: existingAsset.id,
-
-      original_ipfs_url: existingAsset.ipfs_url,
-
-      original_metadata_uri: existingAsset.metadata_uri,
-
-      reason: "Duplicate document hash detected"
-
-   }
-
-});
-return {
-   duplicate: true,
-   message: "Duplicate document detected"
-};
-        }
-
-        // 2. Upload file to IPFS
-        const fileUrl = await uploadFileToIPFS(file);
-
-        // 3. Create metadata
-        const metadata = {
-            name: data.title,
-            description: "Asset Verification Document",
-            document_hash: documentHash,
-            file_url: fileUrl,
-            issuer: issuerName,
-            timestamp: new Date().toISOString(),
+        return {
+            duplicate: true,
+            asset_id: existing.id,
+            message: "Duplicate document detected",
         };
+    }
 
-        // 4. Upload metadata
-        const metadataURI = await uploadMetadataToIPFS(metadata);
+    const fileUrl = await uploadFileToIPFS(file);
 
-        // 5. Save to DB (pending state)
-        const asset = await Asset.create({
-            title: data.title,
-            description: data.description,
-            owner_name: data.ownerName || data.owner_name,
-            document_hash: documentHash,
-            ipfs_url: fileUrl,
-            metadata_uri: metadataURI,
-            issued_by: issuedBy,
-            issued_at: new Date(),
-            expiry_date: data.expiryDate || data.expiry_date,
-            status: "pending_mint",
+    const metadata = {
+        name: data.title.trim(),
+        description: data.description || "Asset Verification Document",
+        document_hash: documentHash,
+        file_url: fileUrl,
+        issuer: authority.name,
+        issuer_id: authority.id,
+        timestamp: new Date().toISOString(),
+    };
+
+    const metadataURI = await uploadMetadataToIPFS(metadata);
+
+    let asset;
+
+    try {
+        await sequelize.transaction(async (transaction) => {
+            asset = await Asset.create({
+                title: data.title.trim(),
+                description: data.description || null,
+                owner_name: data.ownerName || data.owner_name || null,
+                document_hash: documentHash,
+                ipfs_url: fileUrl,
+                metadata_uri: metadataURI,
+                issued_by: authority.id,
+                issued_at: new Date(),
+                expiry_date: data.expiryDate || data.expiry_date || null,
+                status: "pending_mint",
+                idempotency_key: idempotencyKey,
+                mint_attempts: 1,
+                mint_started_at: new Date(),
+            }, { transaction });
+
+            await createAssetEvent({
+                asset_id: asset.id,
+                event_type: "asset_registered",
+                performed_by: authority.id,
+                metadata: {
+                    document_hash: documentHash,
+                    metadata_uri: metadataURI,
+                },
+            }, transaction);
         });
+    } catch (error) {
+        if (error instanceof UniqueConstraintError) {
+            const duplicate = await Asset.findOne({
+                where: { document_hash: documentHash },
+            });
 
-        // 6. Mint NFT
-        let tokenId;
-        let txHash;
-
-        try {
-            ({ tokenId, txHash } = await mintNFT(
-                data.walletAddress,
-                metadataURI
-            ));
-        } catch (error) {
-            asset.status = "mint_failed";
-            await asset.save();
-            throw error;
+            if (duplicate) {
+                return {
+                    duplicate: true,
+                    asset_id: duplicate.id,
+                    message: "Duplicate document detected",
+                };
+            }
         }
 
-        // 7. Update DB
-        asset.token_id = tokenId;
-        asset.tx_hash = txHash;
-        asset.status = "active";
+        throw error;
+    }
+
+    try {
+        const result = await mintNFT(
+            data.walletAddress,
+            metadataURI,
+            {
+                onBroadcast: async (txHash) => {
+                    asset.tx_hash = txHash;
+                    await asset.save();
+                },
+            }
+        );
+
+        await sequelize.transaction(async (transaction) => {
+            asset.token_id = result.tokenId;
+            asset.tx_hash = result.txHash;
+            asset.status = "active";
+            asset.mint_confirmed_at = new Date();
+            asset.mint_error = null;
+
+            await asset.save({ transaction });
+
+            await createAssetEvent({
+                asset_id: asset.id,
+                event_type: "asset_minted",
+                performed_by: authority.id,
+                metadata: {
+                    token_id: result.tokenId,
+                    transaction_hash: result.txHash,
+                    block_number: result.blockNumber,
+                },
+            }, transaction);
+        });
+
+        return asset;
+    } catch (error) {
+        asset.mint_error = error.message;
+
+        if (error.transactionHash) {
+            asset.tx_hash = error.transactionHash;
+        }
+
+        // Only mark failed when there is no uncertain broadcast transaction.
+        if (!asset.tx_hash) {
+            asset.status = "mint_failed";
+        }
 
         await asset.save();
 
-        return asset;
+        await createAssetEvent({
+            asset_id: asset.id,
+            event_type: asset.tx_hash
+                ? "mint_confirmation_pending"
+                : "mint_failed",
+            performed_by: authority.id,
+            metadata: {
+                transaction_hash: asset.tx_hash,
+                error: error.message,
+            },
+        });
 
-    } catch (error) {
-        console.error("FULL ERROR:", error);
+        if (asset.tx_hash) {
+            return {
+                asset,
+                message: "Transaction submitted; confirmation is pending",
+            };
+        }
+
         throw error;
     }
 }

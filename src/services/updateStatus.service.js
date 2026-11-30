@@ -1,51 +1,51 @@
 import Asset from "../models/asset.model.js";
+import sequelize from "../config/db.js";
 import { createAssetEvent } from "./event.service.js";
-import {
-  allowedStatuses,
-  allowedTransitions
-} from "../utils/status.js";
+import { allowedStatuses, allowedTransitions } from "../utils/status.js";
 
-async function updateAssetStatusService(id, newStatus) {
+async function updateAssetStatusService(id, newStatus, authority) {
+    if (!authority || authority.role !== "ADMIN") {
+        throw new Error("Only administrators can update asset status");
+    }
 
-   if (!allowedStatuses.includes(newStatus)) {
-      throw new Error(`Invalid status: ${newStatus}`);
-   }
+    if (!allowedStatuses.includes(newStatus)) {
+        throw new Error(`Invalid status: ${newStatus}`);
+    }
 
-   const asset = await Asset.findByPk(id);
+    return sequelize.transaction(async (transaction) => {
+        const asset = await Asset.findByPk(id, {
+            transaction,
+            lock: transaction.LOCK.UPDATE,
+        });
 
-   if (!asset) {
-      throw new Error("Asset not found");
-   }
+        if (!asset) {
+            throw new Error("Asset not found");
+        }
 
-   const currentStatus = asset.status;
+        const currentStatus = asset.status;
+        const possibleTransitions = allowedTransitions[currentStatus] || [];
 
-   const possibleTransitions =
-      allowedTransitions[currentStatus] || [];
+        if (!possibleTransitions.includes(newStatus)) {
+            throw new Error(
+                `Invalid status transition from ${currentStatus} to ${newStatus}`
+            );
+        }
 
-   if (!possibleTransitions.includes(newStatus)) {
-      throw new Error(
-         `Invalid status transition from ${currentStatus} to ${newStatus}`
-      );
-   }
-   const oldStatus = asset.status;
-   asset.status = newStatus;
+        asset.status = newStatus;
+        await asset.save({ transaction });
 
-   await asset.save();
-   await createAssetEvent({
+        await createAssetEvent({
+            asset_id: asset.id,
+            event_type: "status_updated",
+            performed_by: authority.id,
+            metadata: {
+                old_status: currentStatus,
+                new_status: newStatus,
+            },
+        }, transaction);
 
-   asset_id: asset.id,
-
-   event_type: "status_updated",
-
-   performed_by: asset.issued_by,
-
-   metadata: {
-      old_status: oldStatus,
-      new_status: newStatus
-   }
-
-});
-   return asset;
+        return asset;
+    });
 }
 
 export { updateAssetStatusService };

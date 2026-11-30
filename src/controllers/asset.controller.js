@@ -1,5 +1,6 @@
-import { createAssetService } from "../services/asset.service.js";
+
 import { isAddress } from "ethers";
+import { createAssetService } from "../services/asset.service.js";
 
 async function createAsset(req, res) {
     const file = req.file;
@@ -8,36 +9,66 @@ async function createAsset(req, res) {
     if (!file) {
         return res.status(400).json({
             success: false,
-            message: "File is required"
+            message: "File is required",
         });
     }
 
-    if (!data.title?.trim()) {
+    if (typeof data.title !== "string" || !data.title.trim()) {
         return res.status(400).json({
             success: false,
-            message: "Title is required"
+            message: "Title is required",
         });
     }
 
-    if (!data.walletAddress) {
+    if (
+        typeof data.walletAddress !== "string" ||
+        !isAddress(data.walletAddress)
+    ) {
         return res.status(400).json({
             success: false,
-            message: "Wallet address is required"
+            message: "Valid wallet address is required",
         });
     }
 
-    if (!isAddress(data.walletAddress)) {
+    const idempotencyKey = req.get("Idempotency-Key");
+
+    if (idempotencyKey && idempotencyKey.length > 200) {
         return res.status(400).json({
             success: false,
-            message: "Valid wallet address is required"
+            message: "Idempotency-Key must not exceed 200 characters",
         });
     }
 
-    const asset = await createAssetService(file, data);
+    const result = await createAssetService(
+        file,
+        {
+            ...data,
+            idempotencyKey: idempotencyKey || null,
+        },
+        req.user
+    );
 
-    return res.status(201).json({
+    if (result.duplicate) {
+        return res.status(409).json({
+            success: false,
+            ...result,
+        });
+    }
+
+    if (result.idempotentReplay) {
+        return res.status(200).json({
+            success: true,
+            message: "Existing request returned",
+            data: result.asset,
+        });
+    }
+
+    const asset = result.asset || result;
+
+    return res.status(asset.status === "pending_mint" ? 202 : 201).json({
         success: true,
-        data: asset
+        message: result.message || "Asset processed successfully",
+        data: asset,
     });
 }
 

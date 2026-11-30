@@ -1,28 +1,53 @@
-import { verifyAssetService } from "../services/verify.service.js";
 
-async function verifyAssetData(req,res) {
+import {
+    verifyAssetService,
+    verifyAssetDocumentService,
+} from "../services/verify.service.js";
+
+async function verifyAssetData(req, res) {
     const { tokenId } = req.params;
 
-    if (!tokenId || !/^\d+$/.test(tokenId)) {
+    if (!/^\d+$/.test(tokenId || "")) {
         return res.status(400).json({
             success: false,
-            message: "Valid tokenId is required"
+            message: "Valid tokenId is required",
         });
     }
 
-    try{
-        const verificationResult = await verifyAssetService(tokenId);
-        return res.status(200).json({
-            success: true,
-            data: verificationResult
-        });
-    } catch (error) {
-        const statusCode = error.message === "asset is not accessable" ? 404 : 400;
+    const result = await verifyAssetService(tokenId);
 
-        return res.status(statusCode).json({
-            success: false,
-            message: error.message
-        });
-    }
+    return res.status(200).json({
+        success: true,
+        data: result,
+    });
 }
-export { verifyAssetData };
+
+async function verifyAssetDocument(req, res) {
+    const { tokenId } = req.params;
+
+    if (!/^\d+$/.test(tokenId || "")) {
+        return res.status(400).json({
+            success: false,
+            message: "Valid tokenId is required",
+        });
+    }
+
+    if (!req.file) {
+        return res.status(400).json({
+            success: false,
+            message: "Document file is required",
+        });
+    }
+
+    const result = await verifyAssetDocumentService(tokenId, req.file);
+
+    return res.status(200).json({
+        success: true,
+        data: result,
+    });
+}
+
+export {
+    verifyAssetData,
+    verifyAssetDocument,
+};

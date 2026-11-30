@@ -6,7 +6,12 @@
   "main": "index.js",
   "scripts": {
     "start": "node server.js",
-    "test": "hardhat test"
+    "test": "hardhat test",
+    "test:unit": "node --test ./tests/unit/hash.test.js ./tests/unit/status.test.js",
+    "test:all": "npm run test:unit && npm test",
+    "test:db": "node --test tests/integration/db-connection.test.js",
+    "seed:admin": "node scripts/seedAdmin.js",
+    "reconcile:mints": "node scripts/reconcileMints.js"
   },
   "repository": {
     "type": "git",
@@ -21,15 +26,20 @@
   "homepage": "https://github.com/arnab-maiti/AssetSheild#readme",
   "devDependencies": {
     "@nomicfoundation/hardhat-ethers": "^4.0.10",
+    "@nomicfoundation/hardhat-mocha": "^4.0.2",
     "@openzeppelin/contracts": "^5.6.1",
+    "chai": "^6.3.0",
     "ethers": "^6.16.0",
-    "hardhat": "^3.4.3"
+    "hardhat": "^3.4.3",
+    "mocha": "^12.0.3"
   },
   "dependencies": {
     "axios": "^1.15.2",
+    "bcryptjs": "^3.0.3",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
     "form-data": "^4.0.5",
+    "jsonwebtoken": "^9.0.3",
     "multer": "^2.1.1",
     "pg": "^8.16.3",
     "sequelize": "^6.37.7"

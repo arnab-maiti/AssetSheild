@@ -1,0 +1,8 @@
+ALTER TABLE authorities
+ADD COLUMN IF NOT EXISTS email TEXT,
+ADD COLUMN IF NOT EXISTS password_hash TEXT,
+ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE UNIQUE INDEX IF NOT EXISTS authorities_email_unique_idx
+ON authorities (LOWER(email))
+WHERE email IS NOT NULL;

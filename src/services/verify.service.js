@@ -1,25 +1,30 @@
+
 import Asset from "../models/asset.model.js";
 import { verifyOnChain } from "../config/blockchain.js";
+import { generateHash } from "../utils/hash.js";
 
-async function verifyAssetService(tokenId) {
+async function findAsset(tokenId) {
     const asset = await Asset.findOne({
-        where: {
-            token_id: String(tokenId),
-        },
-        order: [
-            ["created_at", "DESC"],
-        ],
+        where: { token_id: String(tokenId) },
     });
 
     if (!asset) {
-        throw new Error("Asset not found");
+        const error = new Error("Asset not found");
+        error.statusCode = 404;
+        throw error;
     }
+
+    return asset;
+}
+
+async function verifyAssetService(tokenId) {
+    const asset = await findAsset(tokenId);
 
     if (asset.status !== "active") {
         return {
             verified: false,
             reason: "Asset is not active",
-            asset,
+            status: asset.status,
         };
     }
 
@@ -27,7 +32,7 @@ async function verifyAssetService(tokenId) {
         return {
             verified: false,
             reason: "Asset expired",
-            asset,
+            status: asset.status,
         };
     }
 
@@ -37,13 +42,6 @@ async function verifyAssetService(tokenId) {
         return {
             verified: false,
             reason: "Metadata mismatch",
-            asset: {
-                token_id: asset.token_id,
-                title: asset.title,
-                status: asset.status,
-                metadata_uri: asset.metadata_uri,
-            },
-            blockchain: chain,
         };
     }
 
@@ -52,11 +50,10 @@ async function verifyAssetService(tokenId) {
         asset: {
             token_id: asset.token_id,
             title: asset.title,
-            issuer: asset.issued_by,
             status: asset.status,
             issued_at: asset.issued_at,
             expiry_date: asset.expiry_date,
-            similarity_score: asset.similarity_score,
+            document_hash: asset.document_hash,
         },
         blockchain: {
             owner: chain.owner,
@@ -66,4 +63,26 @@ async function verifyAssetService(tokenId) {
     };
 }
 
-export { verifyAssetService };
+async function verifyAssetDocumentService(tokenId, file) {
+    if (!file?.buffer) {
+        const error = new Error("Document file is required");
+        error.statusCode = 400;
+        throw error;
+    }
+
+    const asset = await findAsset(tokenId);
+    const uploadedHash = generateHash(file.buffer);
+
+    return {
+        verified: uploadedHash === asset.document_hash,
+        document_match: uploadedHash === asset.document_hash,
+        stored_hash: asset.document_hash,
+        uploaded_hash: uploadedHash,
+        token_id: asset.token_id,
+    };
+}
+
+export {
+    verifyAssetService,
+    verifyAssetDocumentService,
+};
