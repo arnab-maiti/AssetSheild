@@ -620,18 +620,19 @@ Create a `.env` file in the project root.
 ```env
 PORT=5000
 
-DATABASE_URL=your_postgresql_connection_string
+DB_URL=your_postgresql_connection_string
+TEST_DB_URL=your_test_database_connection_string
+
+JWT_SECRET=your_jwt_secret
+JWT_EXPIRES_IN=your_jwt_expiry
+
+ADMIN_NAME=your_admin_name
+ADMIN_EMAIL=your_admin_email
+ADMIN_PASSWORD=your_admin_password
 
 RPC_URL=your_sepolia_rpc_url
-
 PRIVATE_KEY=your_wallet_private_key
-
 CONTRACT_ADDRESS=your_deployed_contract_address
-
-PINATA_API_KEY=your_pinata_api_key
-
-PINATA_SECRET_API_KEY=your_pinata_secret_key
-```
 
 Use the exact environment variable names expected by your existing configuration files.
 
@@ -643,19 +644,36 @@ Use the exact environment variable names expected by your existing configuration
 npx hardhat compile
 ```
 
-### 6. Deploy Smart Contract
+### 6. Smart Contract Deployment
 
-For local development:
+AssetShield currently uses the existing deployed contract on the Sepolia testnet.
+
+**Existing Sepolia Deployment**
+- Network: Sepolia
+- Chain ID: `11155111`
+- Contract Address: `0x1c41ca43a8ba97940590994b00921b0ae787208f`
+
+The existing deployment has been recovered and verified. Do not redeploy the contract unless a new deployment is intentionally required.
+
+Configure the following environment variables in `.env`:
+
+```env
+RPC_URL=your_sepolia_rpc_url
+PRIVATE_KEY=your_authorized_wallet_private_key
+CONTRACT_ADDRESS=your_deployed_contract_address
+```
+
+Never commit private keys or other secrets to Git.
+
+**Local Development**
+
+To start a local Hardhat node:
 
 ```bash
 npx hardhat node
 ```
 
-In another terminal, run your deployment script using the local network configuration.
-
-For Sepolia, use your configured Sepolia network deployment command.
-
-Update `CONTRACT_ADDRESS` after deployment.
+Use a separate local deployment only when testing contract changes locally. Local deployments are independent of the existing Sepolia deployment.
 
 ### 7. Start Backend
 

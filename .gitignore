@@ -6,3 +6,7 @@ cache
 !.env.example
 backups/
 *.dump
+# Environment secrets
+.env
+.env.*
+!.env.example
