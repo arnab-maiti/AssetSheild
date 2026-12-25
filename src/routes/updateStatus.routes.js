@@ -1,5 +1,6 @@
 import express from "express";
 import { updateAssetStatusController } from "../controllers/updateStatus.controller.js";
+import { revokeAssetController } from "../controllers/revocation.controller.js";
 import {
     authenticate,
     requireRole,
@@ -12,6 +13,13 @@ router.patch(
     authenticate,
     requireRole("ADMIN"),
     updateAssetStatusController
+);
+
+router.post(
+    "/:id/revoke",
+    authenticate,
+    requireRole("ADMIN"),
+    revokeAssetController
 );
 
 export default router;

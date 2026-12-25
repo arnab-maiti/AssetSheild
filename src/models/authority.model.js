@@ -36,6 +36,18 @@ const Authority = sequelize.define(
             defaultValue: false,
             allowNull: false,
         },
+        google_sub: {
+            type: DataTypes.TEXT,
+            allowNull: true,
+        },
+        auth_provider: {
+            type: DataTypes.TEXT,
+            defaultValue: "local",
+            allowNull: false,
+            validate: {
+                isIn: [["local", "google"]],
+            },
+        },
         created_at: {
             type: DataTypes.DATE,
             defaultValue: DataTypes.NOW,

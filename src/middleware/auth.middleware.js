@@ -23,16 +23,27 @@ async function authenticate(req, res, next) {
         }
 
         const token = authHeader.slice(7);
-        const decoded = jwt.verify(token, getJwtSecret());
+        const decoded = jwt.verify(token, getJwtSecret(), {
+            algorithms: ["HS256"],
+        });
 
-        if (!decoded.sub) {
+        if (!decoded?.sub || typeof decoded.sub !== "string") {
             return res.status(401).json({
                 success: false,
                 message: "Invalid authentication token",
             });
         }
 
-        const authority = await Authority.findByPk(decoded.sub);
+        const authority = await Authority.findByPk(decoded.sub, {
+            attributes: [
+                "id",
+                "name",
+                "email",
+                "role",
+                "wallet_address",
+                "is_active",
+            ],
+        });
 
         if (!authority || !authority.is_active) {
             return res.status(403).json({
@@ -53,7 +64,8 @@ async function authenticate(req, res, next) {
     } catch (error) {
         if (
             error.name === "JsonWebTokenError" ||
-            error.name === "TokenExpiredError"
+            error.name === "TokenExpiredError" ||
+            error.name === "NotBeforeError"
         ) {
             return res.status(401).json({
                 success: false,

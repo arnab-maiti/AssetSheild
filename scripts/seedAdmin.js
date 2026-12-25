@@ -20,30 +20,35 @@ async function seedAdmin() {
 
     await sequelize.authenticate();
 
-    const passwordHash = await bcrypt.hash(password, 12);
-
-    let admin = await Authority.findOne({
+    const existingAdmin = await Authority.findOne({
         where: { email },
     });
 
-    if (admin) {
-        admin.name = name;
-        admin.password_hash = passwordHash;
-        admin.role = "ADMIN";
-        admin.is_active = true;
-    } else {
-        admin = await Authority.create({
-            name,
-            email,
-            password_hash: passwordHash,
-            role: "ADMIN",
-            is_active: true,
-        });
+    if (existingAdmin) {
+        if (existingAdmin.role !== "ADMIN") {
+            throw new Error(
+                "An existing non-ADMIN account already uses ADMIN_EMAIL. Refusing to escalate role automatically."
+            );
+        }
+
+        console.log(
+            "Admin account already exists; existing credentials were preserved:",
+            existingAdmin.email
+        );
+        return;
     }
 
-    await admin.save();
+    const passwordHash = await bcrypt.hash(password, 12);
 
-    console.log("Admin account is ready:", admin.email);
+    const admin = await Authority.create({
+        name,
+        email,
+        password_hash: passwordHash,
+        role: "ADMIN",
+        is_active: true,
+    });
+
+    console.log("Admin account created:", admin.email);
 }
 
 try {

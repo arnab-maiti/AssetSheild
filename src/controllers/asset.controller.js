@@ -1,15 +1,23 @@
 
 import { isAddress } from "ethers";
 import { createAssetService } from "../services/asset.service.js";
+import { hasValidFileSignature } from "../middleware/upload.js";
 
 async function createAsset(req, res) {
     const file = req.file;
-    const data = req.body;
+    const data = req.body ?? {};
 
     if (!file) {
         return res.status(400).json({
             success: false,
             message: "File is required",
+        });
+    }
+
+    if (!hasValidFileSignature(file)) {
+        return res.status(415).json({
+            success: false,
+            message: "Uploaded file content does not match its declared file type",
         });
     }
 

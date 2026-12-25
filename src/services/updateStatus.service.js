@@ -12,6 +12,14 @@ async function updateAssetStatusService(id, newStatus, authority) {
         throw new Error(`Invalid status: ${newStatus}`);
     }
 
+    if (newStatus === "revoked") {
+        const error = new Error(
+            "Direct transition to revoked is not allowed; use POST /api/assets/:id/revoke with an evidenceHash"
+        );
+        error.statusCode = 409;
+        throw error;
+    }
+
     return sequelize.transaction(async (transaction) => {
         const asset = await Asset.findByPk(id, {
             transaction,
